@@ -79,14 +79,20 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
     entry = service.get_entry(entry_id)
     if entry is None:
         raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在或已归档")
-    return entry
+    result = dict(entry)
+    # 通关申报行额外带上港次审核结果指针，旧页/新页都能复核哪次挂靠已办。
+    if module == "clearance" and hasattr(service, "port_call_markers"):
+        result["港次审核标记"] = service.port_call_markers(entry)
+    return result
 
 
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
     entry, missing = service.create_entry(payload.values)
-    if missing:
+    if entry is None:
+        if isinstance(missing, str):
+            return ActionResult(ok=False, message=missing)
         return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
     return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
 
@@ -94,5 +100,19 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok=entry is not None, message=message, entry=entry)
+    action = payload.action.strip()
+    stale = getattr(service, "last_outcome", lambda: None)()
+    entry, message = service.run_action(entry_id, action)
+    # 审核协议动作会附带 code / audit_result 等字段，旧页面只读 ok/message，新页面可读细节。
+    outcome = getattr(service, "last_outcome", lambda: None)()
+    extra: dict[str, Any] = {}
+    if outcome is not None and outcome is not stale:
+        extra = {
+            key: value
+            for key, value in outcome.as_dict().items()
+            if key not in ("ok", "message", "entry") and value not in (None, "")
+        }
+        ok = outcome.ok
+    else:
+        ok = entry is not None
+    return ActionResult(ok=ok, message=message, entry=entry, **extra)

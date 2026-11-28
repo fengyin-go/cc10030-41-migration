@@ -71,6 +71,52 @@ npm run dev
 | 调度指令 | `dispatch_note` | 指令单 | 接收船舶、指令内容、发出时间 |
 | 费率核算 | `tariff` | 费率单 | 服务项目、计费单位、标准费率 |
 
+## 通关申报审核协议（旧页兼容 / 新版办理单）
+
+旧页面提交的是动作「审核申报」，不带挂靠编号；新版办理单明确指定已确认的
+**挂靠编号**。两版共用同一张「港次审核结果」表，同一次审核不会由新旧两页分别生效。
+
+| 用途 | 入口 |
+| --- | --- |
+| 当前协议与回滚说明 | `GET /api/clearance/protocol` |
+| 旧页面审核申报（兼容） | `POST /api/clearance/{id}/actions` `{"action":"审核申报"}` |
+| 新版办理单（指定挂靠） | `POST /api/clearance/{id}/audit` `{"挂靠编号": 3}` |
+| 按原申报单号查结果 | `GET /api/clearance/{id}/audit-result` |
+| 按挂靠编号查结果 | `GET /api/port_call/{id}/audit-result` |
+| 港口挂靠放行 | `POST /api/port_call/{id}/release` |
+| 港次审核结果列表 | `GET /api/clearance/audit-results` |
+
+规则：
+
+- 旧请求只在同航次、同申报港口下恰好一条「已确认」挂靠时可唯一识别并生效；
+  多条挂靠时旧请求不生效，需在新版办理单指定挂靠编号。
+- 同一张申报单已有生效中的港次审核结果时，换挂靠或换入口重提一律返回
+  `CONFLICT`，并携带已办的办理单号和挂靠编号；一条挂靠也只能对应一条结果。
+- 港口放行只消费指向该挂靠编号的港次审核结果；放行前 `audit-result`
+  会提示同港哪次挂靠已办。结果状态为 已签发 → 已消费。
+- 退回补充/标记失效会撤销尚未消费的结果并释放同一次业务。
+
+回滚：把环境变量 `AUDIT_PROTOCOL` 设为 `v1`（或 `legacy`/`rollback`）即回到
+兼容入口；旧入口与结果查询在两种模式下都可用，已签发的港次审核结果仍可按
+原申报单号查询。新版入口在回滚模式下返回 `PROTOCOL_ROLLED_BACK` 及结果包。
+
+```bash
+# 回滚部署
+AUDIT_PROTOCOL=v1 ./run.sh
+# 新版部署（默认）
+./run.sh
+```
+
+前端在「通关申报」与「港口挂靠」两个工作台页面提供协议面板：前者可在同一处
+用旧页/新页两版入口办理并按申报单号复查；后者放行前核对哪次挂靠已办。
+
+### 测试
+
+```bash
+cd backend && python3 -m pytest -q      # 领域规则、协议迁移、冲突与放行、HTTP 端到端
+cd frontend && npm test                 # 审核协议领域逻辑与两个协议面板
+```
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

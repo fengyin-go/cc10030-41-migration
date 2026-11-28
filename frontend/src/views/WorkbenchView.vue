@@ -37,6 +37,9 @@
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
 
+    <ClearanceAuditPanel v-if="meta.key === 'clearance'" />
+    <PortCallReleasePanel v-if="meta.key === 'port_call'" />
+
     <table class="data-table">
       <thead>
         <tr>
@@ -51,7 +54,7 @@
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
-              v-for="action in meta.actions"
+              v-for="action in rowActions(row)"
               :key="action"
               class="link"
               type="button"
@@ -75,7 +78,12 @@
         <h3>登记{{ meta.entity }}</h3>
         <label v-for="field in meta.fields" :key="field" class="create-field">
           <span>{{ field }}</span>
-          <input v-model="createValues[field]" :data-testid="`create-${field}`" required />
+          <input
+            v-model="createValues[field]"
+            :data-testid="`create-${field}`"
+            :required="fieldRequired(field)"
+            :placeholder="fieldPlaceholder(field)"
+          />
         </label>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
@@ -104,6 +112,8 @@ import {
   runAction as applyAction,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+import ClearanceAuditPanel from './ClearanceAuditPanel.vue'
+import PortCallReleasePanel from './PortCallReleasePanel.vue'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -129,6 +139,31 @@ const statusSummary = computed(() =>
     count: rows.value.filter((row) => String(row.status) === status).length,
   })),
 )
+
+function rowActions(row: EntryRow): string[] {
+  // 港口挂靠的「申报离港」即后续放行：统一走会消费港次审核结果的「港口放行」入口。
+  if (meta.key === 'port_call') {
+    return meta.actions.map((action) => (action === '申报离港' ? '港口放行' : action))
+  }
+  return meta.actions
+}
+
+// 审核协议字段由审核动作写回，登记时留空；其余字段沿用原来的必填行为。
+const OPTIONAL_CREATE_FIELDS: Record<string, string[]> = {
+  clearance: ['挂靠编号', '办理单号'],
+}
+
+function fieldRequired(field: string): boolean {
+  const optional = OPTIONAL_CREATE_FIELDS[meta.key] ?? []
+  return !optional.includes(field)
+}
+
+function fieldPlaceholder(field: string): string {
+  if (meta.key === 'clearance' && field === '挂靠编号') {
+    return '登记时留空，审核时按指定/唯一识别写入'
+  }
+  return ''
+}
 
 function resetFilters() {
   filters.value = {}

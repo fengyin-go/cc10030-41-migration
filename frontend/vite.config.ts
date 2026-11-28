@@ -6,6 +6,13 @@ import vue from '@vitejs/plugin-vue'
 // 这样换端口调试或做启动探针时前端不用改代码。
 const proxyTarget = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8000'
 
+const apiProxy = {
+  '/api': {
+    target: proxyTarget,
+    changeOrigin: true,
+  },
+}
+
 export default defineConfig({
   plugins: [vue()],
   resolve: {
@@ -19,12 +26,13 @@ export default defineConfig({
     // 关掉自动打开页面：起服务时只打印地址，不拉起浏览器
     open: false,
     strictPort: false,
-    proxy: {
-      '/api': {
-        target: proxyTarget,
-        changeOrigin: true,
-      },
-    },
+    proxy: apiProxy,
+  },
+  // preview 也走同一套 /api 代理，方便用构建产物做上线前联调。
+  preview: {
+    host: '127.0.0.1',
+    port: 4173,
+    proxy: apiProxy,
   },
   build: {
     outDir: 'dist',
